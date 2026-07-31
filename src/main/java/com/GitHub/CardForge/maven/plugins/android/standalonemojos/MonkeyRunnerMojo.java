@@ -302,7 +302,7 @@ public class MonkeyRunnerMojo extends AbstractAndroidMojo
                 String testName = programFileName;
                 if ( testName.contains( "/" ) )
                 {
-                    testName.substring( testName.indexOf( '/' ) + 1 );
+                    testName = testName.substring( testName.indexOf( '/' ) + 1 );
                 }
                 mCurrentTestIndentifier = new TestIdentifier( "MonkeyTest ", testName );
 

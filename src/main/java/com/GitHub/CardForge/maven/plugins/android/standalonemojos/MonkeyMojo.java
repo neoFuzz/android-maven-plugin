@@ -449,7 +449,7 @@ public class MonkeyMojo extends AbstractAndroidMojo
                 }
                 if ( parsedPercentMotion != null )
                 {
-                    monkeyTestRunner.setPercentTouch( parsedPercentMotion );
+                    monkeyTestRunner.setPercentMotion( parsedPercentMotion );
                 }
                 if ( parsedPercentTrackball != null )
                 {

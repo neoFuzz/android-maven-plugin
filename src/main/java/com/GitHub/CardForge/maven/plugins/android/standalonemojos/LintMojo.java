@@ -316,7 +316,7 @@ public class LintMojo extends AbstractAndroidMojo
      * @see Lint#enableClasspath
      * @see Lint#classpath
      */
-    @Parameter( property = "android.lint.enableSources" )
+    @Parameter( property = "android.lint.enableClasspath" )
     private Boolean lintEnableClasspath;
 
     @PullParameter( defaultValue = "false" )
@@ -341,7 +341,7 @@ public class LintMojo extends AbstractAndroidMojo
      * @see Lint#enableLibraries
      * @see Lint#libraries
      */
-    @Parameter( property = "android.lint.enableSources" )
+    @Parameter( property = "android.lint.enableLibraries" )
     private Boolean lintEnableLibraries;
 
     @PullParameter( defaultValue = "false" )

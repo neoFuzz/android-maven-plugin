@@ -19,7 +19,30 @@ import org.apache.maven.plugins.annotations.Parameter;
 
 /**
  * Configuration for signing. Only receives config parameter values, and there is no logic in here. Logic is in
- * {@link AndroidSigner}.
+ * {@link com.github.cardforge.maven.plugins.android.AndroidSigner}.
+ *
+ * <p>Example — debug signing (default):</p>
+ * <pre>
+ * &lt;sign&gt;
+ *     &lt;debug&gt;auto&lt;/debug&gt;
+ * &lt;/sign&gt;
+ * </pre>
+ *
+ * <p>Example — release signing with a keystore:</p>
+ * <pre>
+ * &lt;sign&gt;
+ *     &lt;debug&gt;false&lt;/debug&gt;
+ *     &lt;keystore&gt;${project.basedir}/release.keystore&lt;/keystore&gt;
+ *     &lt;storepass&gt;mystorepw&lt;/storepass&gt;
+ *     &lt;keypass&gt;mykeypw&lt;/keypass&gt;
+ *     &lt;alias&gt;mykey&lt;/alias&gt;
+ * &lt;/sign&gt;
+ * </pre>
+ *
+ * <p>Keystore values can also be supplied via command-line properties to keep passwords out of the pom:</p>
+ * <pre>
+ *   -Dandroid.sign.keystore=... -Dandroid.sign.storepass=... -Dandroid.sign.keypass=... -Dandroid.sign.alias=...
+ * </pre>
  *
  * @author hugo.josefson@jayway.com
  */
@@ -29,18 +52,66 @@ public class Sign
     /**
      * Whether to sign with the debug keystore. Valid values are:
      * <ul>
-     * <li><code>true</code> = sign with the debug keystore.
-     * <li><code>false</code> = don't sign with the debug keystore.
-     * <li><code>auto</code> (default) = sign with debug keystore, unless another keystore is defined. (Signing with
-     * other keystores is not yet implemented. See
-     * <a href="http://code.google.com/p/maven-android-plugin/issues/detail?id=2">Issue 2</a>.)
+     * <li><code>true</code>  = always sign with the debug keystore.</li>
+     * <li><code>false</code> = do not sign with the debug keystore; use a release keystore if configured.</li>
+     * <li><code>both</code>  = produce a debug-signed APK and an unsigned APK.</li>
+     * <li><code>auto</code> (default) = sign with the debug keystore when no release keystore is configured,
+     *     otherwise sign with the release keystore.</li>
      * </ul>
      */
-    @Parameter (  property = "android.sign.debug", defaultValue = "auto" )
+    @Parameter( property = "android.sign.debug", defaultValue = "auto" )
     private String debug;
+
+    /**
+     * Path to the release keystore file.
+     * <p>Required when {@code debug} is {@code false} or when {@code debug} is {@code auto} and you want
+     * release signing to be used automatically.</p>
+     */
+    @Parameter( property = "android.sign.keystore" )
+    private String keystore;
+
+    /**
+     * Password for the keystore.
+     * <p>Can be supplied via {@code -Dandroid.sign.storepass=...} to avoid storing passwords in the pom.</p>
+     */
+    @Parameter( property = "android.sign.storepass" )
+    private String storepass;
+
+    /**
+     * Password for the signing key inside the keystore.
+     * <p>Can be supplied via {@code -Dandroid.sign.keypass=...} to avoid storing passwords in the pom.</p>
+     */
+    @Parameter( property = "android.sign.keypass" )
+    private String keypass;
+
+    /**
+     * Alias of the signing key inside the keystore.
+     */
+    @Parameter( property = "android.sign.alias" )
+    private String alias;
 
     public String getDebug()
     {
         return debug;
+    }
+
+    public String getKeystore()
+    {
+        return keystore;
+    }
+
+    public String getStorepass()
+    {
+        return storepass;
+    }
+
+    public String getKeypass()
+    {
+        return keypass;
+    }
+
+    public String getAlias()
+    {
+        return alias;
     }
 }

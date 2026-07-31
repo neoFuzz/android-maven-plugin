@@ -404,18 +404,18 @@ public abstract class AbstractEmulatorMojo extends AbstractAndroidMojo
                 }
                 catch ( TimeoutException e )
                 {
-                    // TODO Abort here? Not too problematic since timeouts are used
-                    // optimistically ignore this exception and continue...
+                    // Transient during boot — log and continue polling until the timeout expires.
+                    getLog().debug( "Transient TimeoutException while polling boot state, will retry: " + e.getMessage() );
                 }
                 catch ( AdbCommandRejectedException e )
                 {
-                    // TODO Abort here? Not too problematic since timeouts are used
-                    // optimistically ignore this exception and continue...
+                    // Transient during boot — log and continue polling until the timeout expires.
+                    getLog().debug( "Transient AdbCommandRejectedException while polling boot state, will retry: " + e.getMessage() );
                 }
                 catch ( ShellCommandUnresponsiveException e )
                 {
-                    // TODO Abort here? Not too problematic since timeouts are used
-                    // optimistically ignore this exception and continue...
+                    // Transient during boot — log and continue polling until the timeout expires.
+                    getLog().debug( "Transient ShellCommandUnresponsiveException while polling boot state, will retry: " + e.getMessage() );
                 }
                 catch ( IOException e )
                 {
@@ -783,11 +783,32 @@ public abstract class AbstractEmulatorMojo extends AbstractAndroidMojo
         String emulatorPath;
         if ( !"SdkTools".equals( parsedEmulatorLocation ) )
         {
+            // User explicitly provided an emulator directory — honour it exactly.
             emulatorPath = new File( parsedEmulatorLocation, parsedExecutable ).getAbsolutePath();
         }
         else
         {
-            emulatorPath = new File( getAndroidSdk().getToolsPath(), parsedExecutable ).getAbsolutePath();
+            // No explicit location: use SDK-resolved path which handles the SDK 25+ directory move
+            // (tools/emulator → emulator/emulator).  If a custom executable name was given we still
+            // resolve it relative to the modern emulator directory before falling back to tools/.
+            if ( "emulator".equals( parsedExecutable ) )
+            {
+                emulatorPath = getAndroidSdk().getEmulatorPath();
+            }
+            else
+            {
+                // Custom executable name — try the modern emulator/ dir first, then tools/.
+                File modernDir = new File( getAndroidSdk().getSdkPath(), "emulator" );
+                File modernExe = new File( modernDir, parsedExecutable );
+                if ( modernExe.exists() )
+                {
+                    emulatorPath = modernExe.getAbsolutePath();
+                }
+                else
+                {
+                    emulatorPath = new File( getAndroidSdk().getToolsPath(), parsedExecutable ).getAbsolutePath();
+                }
+            }
         }
         StringBuilder startCommandline = new StringBuilder( "\"\"" ).append( emulatorPath ).append( "\"\"" )
                 .append( " -avd " ).append( parsedAvd ).append( " " );

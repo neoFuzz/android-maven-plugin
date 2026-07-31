@@ -306,6 +306,28 @@ public class AndroidSdk
     }
 
     /**
+     * Get the android emulator path.
+     * <p>
+     * Since Android SDK 25 the emulator binary moved from {@code tools/emulator} to its own
+     * top-level {@code emulator/} directory. This method checks the new location first and falls
+     * back to the legacy {@code tools/} path so that both old and new SDK layouts work.
+     *
+     * @return the absolute path to the emulator binary
+     */
+    public String getEmulatorPath()
+    {
+        // SDK 25+: emulator lives in its own top-level directory
+        File modernEmulatorDir = new File( sdkPath, "emulator" );
+        File modernEmulator = new File( modernEmulatorDir, "emulator" + ext( ".exe", "" ) );
+        if ( modernEmulator.exists() )
+        {
+            return modernEmulator.getAbsolutePath();
+        }
+        // Legacy fallback: tools/emulator (SDK < 25)
+        return getPathForTool( "emulator" + ext( ".exe", "" ) );
+    }
+
+    /**
      * Get the android lint path.
      *
      * @return the path to the lint tool

@@ -30,6 +30,7 @@ import com.github.cardforge.maven.plugins.android.config.PullParameter;
 import com.github.cardforge.maven.plugins.android.configuration.Apk;
 import com.github.cardforge.maven.plugins.android.configuration.MetaInf;
 import com.github.cardforge.maven.plugins.android.configuration.Sign;
+import java.util.ArrayList;
 import com.google.common.io.Files;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.filefilter.DirectoryFileFilter;
@@ -74,20 +75,29 @@ public class ApkMojo extends AbstractAndroidMojo {
     private static final String CLASSES = "classes";
     /**
      * <p>How to sign the apk.</p>
-     * <p>Looks like this:</p>
+     * <p>Looks like this for debug signing (default):</p>
      * <pre>
      * &lt;sign&gt;
      *     &lt;debug&gt;auto&lt;/debug&gt;
      * &lt;/sign&gt;
      * </pre>
+     * <p>And like this for release signing:</p>
+     * <pre>
+     * &lt;sign&gt;
+     *     &lt;debug&gt;false&lt;/debug&gt;
+     *     &lt;keystore&gt;${project.basedir}/release.keystore&lt;/keystore&gt;
+     *     &lt;storepass&gt;${env.STORE_PASS}&lt;/storepass&gt;
+     *     &lt;keypass&gt;${env.KEY_PASS}&lt;/keypass&gt;
+     *     &lt;alias&gt;mykey&lt;/alias&gt;
+     * &lt;/sign&gt;
+     * </pre>
      * <p>Valid values for <code>&lt;debug&gt;</code> are:
      * <ul>
-     * <li><code>true</code> = sign with the debug keystore.
-     * <li><code>false</code> = don't sign with the debug keystore.
-     * <li><code>both</code> = create a signed as well as an unsigned apk.
-     * <li><code>auto</code> (default) = sign with debug keystore, unless another keystore is defined. (Signing with
-     * other keystores is not yet implemented. See
-     * <a href="http://code.google.com/p/maven-android-plugin/issues/detail?id=2">Issue 2</a>.)
+     * <li><code>true</code>  = sign with the debug keystore.
+     * <li><code>false</code> = do not sign with the debug keystore; use a release keystore if configured.
+     * <li><code>both</code>  = create a debug-signed apk and an unsigned apk.
+     * <li><code>auto</code> (default) = sign with the debug keystore when no release keystore is configured,
+     *     otherwise sign with the release keystore.
      * </ul></p>
      * <p>Can also be configured from command-line with parameter <code>-Dandroid.sign.debug</code>.</p>
      */
@@ -329,6 +339,11 @@ public class ApkMojo extends AbstractAndroidMojo {
                     classifier == null ? "unsigned" : classifier + "_unsigned");
         } else {
             createApkFile(outputFile, signWithDebugKeyStore);
+            // If a release keystore is configured, sign the sealed APK with jarsigner.
+            if ( !signWithDebugKeyStore && getAndroidSigner().hasReleaseKeystore() )
+            {
+                signApkWithReleaseKeystore( outputFile, getAndroidSigner() );
+            }
         }
 
         if (classifier == null) {
@@ -1054,12 +1069,111 @@ public class ApkMojo extends AbstractAndroidMojo {
         }
     }
 
-    protected AndroidSigner getAndroidSigner() {
-        if (sign == null) {
-            return new AndroidSigner(signDebug);
-        } else {
-            return new AndroidSigner(sign.getDebug());
+    /**
+     * Signs a sealed APK using {@code jarsigner} and the configured release keystore.
+     * <p>
+     * The APK is signed in-place: {@code jarsigner} writes to a temporary file which then replaces
+     * the original. This preserves the existing zipalign-friendly layout when zipalign runs afterward.
+     * </p>
+     *
+     * @param apkFile the APK file to sign (must already be sealed / zip-aligned if pre-alignment is used)
+     * @param signer  the signer carrying keystore credentials
+     * @throws MojoExecutionException if jarsigner fails or the credentials are incomplete
+     */
+    private void signApkWithReleaseKeystore( File apkFile, AndroidSigner signer ) throws MojoExecutionException
+    {
+        getLog().info( "Signing " + apkFile.getName() + " with release keystore: " + signer.getKeystore() );
+
+        // Validate credentials before invoking jarsigner.
+        if ( !signer.hasReleaseKeystore() )
+        {
+            throw new MojoExecutionException(
+                "Release signing requested but keystore, storepass, keypass or alias is not configured. "
+                + "Set <sign><keystore>, <storepass>, <keypass> and <alias> in the plugin configuration." );
         }
+
+        // jarsigner writes the signed result to a separate output file (-signedjar).
+        File signedApk = new File( apkFile.getParentFile(), apkFile.getName() + ".signed.tmp" );
+
+        CommandExecutor executor = CommandExecutor.Factory.createDefaultCommmandExecutor();
+        executor.setLogger( this.getLog() );
+
+        List<String> commands = new ArrayList<String>();
+        commands.add( "-sigalg" );
+        commands.add( "SHA256withRSA" );
+        commands.add( "-digestalg" );
+        commands.add( "SHA-256" );
+        commands.add( "-keystore" );
+        commands.add( signer.getKeystore() );
+        commands.add( "-storepass" );
+        commands.add( signer.getStorepass() );
+        commands.add( "-keypass" );
+        commands.add( signer.getKeypass() );
+        commands.add( "-signedjar" );
+        commands.add( signedApk.getAbsolutePath() );
+        commands.add( apkFile.getAbsolutePath() );
+        commands.add( signer.getAlias() );
+
+        getLog().debug( "jarsigner command: " + getJarSignerPath() + " " + commands );
+
+        try
+        {
+            executor.setCaptureStdOut( true );
+            executor.executeCommand( getJarSignerPath(), commands, project.getBasedir(), false );
+        }
+        catch ( ExecutionException e )
+        {
+            throw new MojoExecutionException( "jarsigner failed: " + e.getMessage(), e );
+        }
+
+        // Replace the unsigned APK with the freshly signed one.
+        apkFile.delete();
+        if ( !signedApk.renameTo( apkFile ) )
+        {
+            throw new MojoExecutionException(
+                "Could not rename signed APK " + signedApk + " to " + apkFile );
+        }
+
+        getLog().info( "APK signed with release keystore successfully." );
+    }
+
+    /**
+     * Resolves the absolute path to the {@code jarsigner} executable from the current JDK.
+     * <p>
+     * {@code java.home} may point to either the JRE directory inside a JDK or the JDK root
+     * itself (Java 9+). Both cases are handled.
+     * </p>
+     *
+     * @return absolute path to {@code jarsigner}
+     * @throws MojoExecutionException if the executable cannot be found
+     */
+    private String getJarSignerPath() throws MojoExecutionException
+    {
+        String slash = File.separator;
+        String exe   = System.getProperty( "os.name" ).toLowerCase().contains( "windows" ) ? ".exe" : "";
+
+        // Java 9+ sets java.home directly to the JDK root.
+        File candidate = new File( System.getProperty( "java.home" ) + slash + "bin" + slash + "jarsigner" + exe );
+        if ( candidate.exists() )
+        {
+            return candidate.getAbsolutePath();
+        }
+
+        // Pre-Java 9: java.home points to <jdk>/jre, so jarsigner is one level up.
+        File parentBin = new File( System.getProperty( "java.home" ) + slash + ".." + slash + "bin"
+                + slash + "jarsigner" + exe );
+        if ( parentBin.exists() )
+        {
+            return parentBin.getCanonicalPath();
+        }
+
+        throw new MojoExecutionException(
+            "Cannot find jarsigner. Ensure you are building with a JDK (not just a JRE). "
+            + "Searched: " + candidate + " and " + parentBin );
+    }
+
+    protected AndroidSigner getAndroidSigner() {
+        return AndroidSigner.fromConfig( sign, signDebug );
     }
 
     /**
